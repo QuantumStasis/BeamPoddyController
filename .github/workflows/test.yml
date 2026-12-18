@@ -1,0 +1,48 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: beampoddy
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: beampoddy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U beampoddy -d beampoddy_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BEAMPODDY_TEST_DB: '1'
+      BEAMPODDY_DATABASE_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=beampoddy_test'
+      BEAMPODDY_DATABASE_USER: beampoddy
+      BEAMPODDY_DATABASE_PASSWORD: local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP runtime
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, pdo_pgsql
+          coverage: none
+      - name: Check PHP syntax
+        run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Check public endpoints
+        run: sh tests/public-surface.sh
+      - name: Test database-to-device transport
+        run: sh tests/controller-transport.sh
+      - name: Test controller concurrency and validation
+        run: python3 tests/controller-adversarial.py
